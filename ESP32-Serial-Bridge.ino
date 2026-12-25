@@ -39,13 +39,10 @@ WiFiClient TCPClient[NUM_COM][MAX_NMEA_CLIENTS];
 
 
 uint8_t buf1[NUM_COM][bufferSize];
-uint16_t i1[NUM_COM]={0,0,0};
 
 uint8_t buf2[NUM_COM][bufferSize];
-uint16_t i2[NUM_COM]={0,0,0};
 
 uint8_t BTbuf[bufferSize];
-uint16_t iBT =0;
 
 
 void setup() {
@@ -99,21 +96,22 @@ void setup() {
         type = "filesystem";
 
       // NOTE: if updating SPIFFS this would be the place to unmount SPIFFS using SPIFFS.end()
-      Serial.println("Start updating " + type);
+      if(debug) COM[DEBUG_COM]->println("Start updating " + type);
     })
     .onEnd([]() {
-      Serial.println("\nEnd");
+      if(debug) COM[DEBUG_COM]->println("\nEnd");
     })
     .onProgress([](unsigned int progress, unsigned int total) {
-      Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
+      if(debug) COM[DEBUG_COM]->printf("Progress: %u%%\r", (progress / (total / 100)));
     })
     .onError([](ota_error_t error) {
-      Serial.printf("Error[%u]: ", error);
-      if (error == OTA_AUTH_ERROR) Serial.println("Auth Failed");
-      else if (error == OTA_BEGIN_ERROR) Serial.println("Begin Failed");
-      else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
-      else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
-      else if (error == OTA_END_ERROR) Serial.println("End Failed");
+      if(!debug) return;
+      COM[DEBUG_COM]->printf("Error[%u]: ", error);
+      if (error == OTA_AUTH_ERROR) COM[DEBUG_COM]->println("Auth Failed");
+      else if (error == OTA_BEGIN_ERROR) COM[DEBUG_COM]->println("Begin Failed");
+      else if (error == OTA_CONNECT_ERROR) COM[DEBUG_COM]->println("Connect Failed");
+      else if (error == OTA_RECEIVE_ERROR) COM[DEBUG_COM]->println("Receive Failed");
+      else if (error == OTA_END_ERROR) COM[DEBUG_COM]->println("End Failed");
     });
   // if DNSServer is started with "*" for domain name, it will reply with
   // provided IP to all DNS request
@@ -122,21 +120,18 @@ void setup() {
 #endif // OTA_HANDLER    
 
   #ifdef PROTOCOL_TCP
-  COM[0]->println("Starting TCP Server 1");  
   if(debug) COM[DEBUG_COM]->println("Starting TCP Server 1");  
   server[0]->begin(); // start TCP server 
   server[0]->setNoDelay(true);
-  COM[1]->println("Starting TCP Server 2");
   if(debug) COM[DEBUG_COM]->println("Starting TCP Server 2");  
   server[1]->begin(); // start TCP server 
   server[1]->setNoDelay(true);
-  COM[2]->println("Starting TCP Server 3");
   if(debug) COM[DEBUG_COM]->println("Starting TCP Server 3");  
   server[2]->begin(); // start TCP server   
   server[2]->setNoDelay(true);
   #endif
 
-  esp_err_t esp_wifi_set_max_tx_power(50);  //lower WiFi Power
+  esp_wifi_set_max_tx_power(50);  //lower WiFi Power (unit 0.25 dBm, rounded down to 11 dBm)
 }
 
 
@@ -150,14 +145,13 @@ void loop()
   // receive from Bluetooth:
   if(SerialBT.hasClient()) 
   {
-    while(SerialBT.available())
+    int avail = SerialBT.available();
+    if(avail > 0)
     {
-      BTbuf[iBT] = SerialBT.read(); // read char from client (LK8000 app)
-      if(iBT <bufferSize-1) iBT++;
-    }          
-    for(int num= 0; num < NUM_COM ; num++)
-      COM[num]->write(BTbuf,iBT); // now send to UART(num):          
-    iBT = 0;
+      size_t len = SerialBT.readBytes(BTbuf, min(avail, bufferSize)); // read from client (LK8000 app)
+      for(int num= 0; num < NUM_COM ; num++)
+        COM[num]->write(BTbuf, len); // now send to UART(num):
+    }
   }  
 #endif  
 #ifdef PROTOCOL_TCP
@@ -191,36 +185,29 @@ void loop()
       {               
         if(TCPClient[num][cln]) 
         {
-          while(TCPClient[num][cln].available())
+          if(TCPClient[num][cln].available())
           {
-            buf1[num][i1[num]] = TCPClient[num][cln].read(); // read char from client (LK8000 app)
-            if(i1[num]<bufferSize-1) i1[num]++;
-          } 
-
-          COM[num]->write(buf1[num], i1[num]); // now send to UART(num):
-          i1[num] = 0;
+            int len = TCPClient[num][cln].read(buf1[num], bufferSize); // read from client (LK8000 app)
+            if(len > 0) COM[num]->write(buf1[num], len); // now send to UART(num):
+          }
         }
       }
   
-      if(COM[num]->available())
+      int avail = COM[num]->available();
+      if(avail > 0)
       {
-        while(COM[num]->available())
-        {     
-          buf2[num][i2[num]] = COM[num]->read(); // read char from UART(num)
-          if(i2[num]<bufferSize-1) i2[num]++;
-        }
+        size_t len = COM[num]->readBytes(buf2[num], min(avail, bufferSize)); // read from UART(num)
         // now send to WiFi:
         for(byte cln = 0; cln < MAX_NMEA_CLIENTS; cln++)
         {   
           if(TCPClient[num][cln])                     
-            TCPClient[num][cln].write(buf2[num], i2[num]);
+            TCPClient[num][cln].write(buf2[num], len);
         }
 #ifdef BLUETOOTH        
         // now send to Bluetooth:
         if(SerialBT.hasClient())      
-          SerialBT.write(buf2[num], i2[num]);               
+          SerialBT.write(buf2[num], len);               
 #endif  
-        i2[num] = 0;
       }
     }    
   }
