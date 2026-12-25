@@ -14,6 +14,12 @@ Used Ports:
 192.168.4.1:8881  <-> COM1                                     
 192.168.4.1:8882  <-> COM2                                     
 
+**Telnet users:** the bridge is a raw TCP connection, not a telnet server. Switching your client to character mode (`Ctrl-]`, then `mode character`) sends each key at once, but the client also sends telnet negotiation bytes, which are passed through to the UART. If that disturbs your device, use this instead:
+
+```
+socat -,raw,echo=0 tcp:192.168.4.1:8880
+```
+
 ===============================================================
 
 Used Libraries: (must be installed in the arduino IDE):
